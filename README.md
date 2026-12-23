@@ -109,11 +109,11 @@ branch. The VAE has to be retrained as well, since `vae_be` has only heard one s
 
 **Data.** `$STT4SG_DIR` (default `data/stt4sg-350_v2-1`, can be set in `.env`) must contain
 `audio_24k.h5` and `splits/speakers_v2/{train,valid,test}.tsv` (not in git, copy them over). The
-vocoder needs 24 kHz mels, so the 16 kHz file of the maloney repo does not work. Pack a second one
-from the release's `clips__*.tar`, in maloney (~60 GB):
+vocoder needs 24 kHz mels, so a 16 kHz file does not work. Pack the audio from the release's
+`clips__*.tar` and tsv files in the same folder (~60 GB, nothing is extracted):
 
 ```bash
-sbatch scripts/pack_stt4sg_h5.submit <data_dir> --sample-rate 24000
+sbatch scripts/pack_stt4sg_h5.submit data/stt4sg-350_v2-1
 ```
 
 **Training.** Both submit scripts first run `prepare-stt4sg`, which writes `data/filelists/stt4sg/`

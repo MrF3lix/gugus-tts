@@ -1,0 +1,36 @@
+#!/bin/bash
+#SBATCH --time=240
+#SBATCH --job-name=pack_stt4sg_h5
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=16
+#SBATCH --nodes=1
+#SBATCH --mem=16G
+#SBATCH --partition=cpu
+#SBATCH --account=cai_nlp
+#SBATCH --mail-user=saaf@zhaw.ch
+#SBATCH --mail-type=END,FAIL
+#SBATCH --output=logs/slurm/%j_%N.out
+#SBATCH --error=logs/slurm/%j_%N.err
+#SBATCH --open-mode=append
+
+# Decode the STT4SG-350 clips straight from <data_dir>/clips__*.tar into one HDF5 file,
+# <data_dir>/audio_24k.h5 (~60 GB of int16 for 24 kHz, the vocoder's rate); nothing is extracted. Extra arguments go
+# to the python script (--sample-rate, --out, --workers, --tars).
+#
+#   sbatch scripts/pack_stt4sg_h5.submit <data_dir>
+#   bash scripts/pack_stt4sg_h5.submit data/stt4sg-350_v2-1 --workers 4     # without SLURM
+
+set -euo pipefail
+cd "${SLURM_SUBMIT_DIR:-$(pwd)}"
+
+DATA_DIR="${1:?usage: sbatch scripts/pack_stt4sg_h5.submit <data_dir> [args]}"
+shift
+if ! ls "${DATA_DIR}"/clips__*.tar >/dev/null 2>&1; then
+    echo "ERROR: no clips__*.tar in ${DATA_DIR} on $(hostname) (cwd $(pwd))" >&2
+    exit 1
+fi
+
+# CPU node: no GPU torch venv needed, only the packages the script imports.
+export PATH="${HOME}/.local/bin:${HOME}/.cargo/bin:${PATH}"
+uv run --no-project --with h5py --with numpy --with pandas --with soundfile --with soxr \
+    python scripts/pack_stt4sg_h5.py "${DATA_DIR}" --workers "${SLURM_CPUS_PER_TASK:-4}" "$@"

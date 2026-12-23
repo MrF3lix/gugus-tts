@@ -1,6 +1,6 @@
 """Clips packed into one HDF5 file, for corpora with too many clips for one file each.
 
-Layout (written by maloney's `scripts/pack_stt4sg_h5.py`): `audio` int16 (all clips back to back),
+Layout (written by `scripts/pack_stt4sg_h5.py`): `audio` int16 (all clips back to back),
 `path` / `offset` / `length` per clip, attribute `sample_rate`. A clip is addressed by its whole
 `path` (`<client_id>/<hash>.<ext>`): the hash alone is not unique, since speakers share sentences.
 """
