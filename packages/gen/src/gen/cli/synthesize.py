@@ -7,7 +7,7 @@
 
 Works for flow- and energy-matching checkpoints; sampler defaults come from the run's config.
 
-Writes `<out>/<index>.wav` (or `<stem>.wav` for filelist items) and `<out>/texts.txt`.
+Writes `<out>/<index>.wav` (filelist items: `<stem>.wav` or `<speaker>_<stem>.wav`) and `<out>/texts.txt`.
 """
 
 from __future__ import annotations
@@ -63,7 +63,9 @@ def main():
 
     items = [(f"{i:03d}", t) for i, t in enumerate(args.text)]
     if args.filelist:
-        items += [(u.path.stem, u.text) for u in parse_filelist(args.filelist)]
+        # In multi-speaker corpora the stem alone is not unique.
+        items += [(u.path.stem if u.speaker is None else f"{u.speaker:03d}_{u.path.stem}", u.text)
+                  for u in parse_filelist(args.filelist)]
     items = items[: args.limit]
     if not items:
         p.error("nothing to synthesise: pass --text and/or --filelist")

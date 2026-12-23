@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Shared tooling: mel front-end, vocoder wrapper, filelists, training loop, loggers, hydra config groups"
 requires-python = ">=3.12"
 dependencies = [
+    "h5py>=3.14",
     "hydra-colorlog>=1.2.0",
     "hydra-core>=1.3.7",
     "matplotlib>=3.11.2",
@@ -16,6 +17,9 @@ dependencies = [
     "transformers>=4.57,<5",
     "wandb>=0.30.0",
 ]
+
+[project.scripts]
+prepare-stt4sg = "common.cli.prepare_stt4sg:main"
 
 [build-system]
 requires = ["uv_build>=0.12.15,<0.13.0"]

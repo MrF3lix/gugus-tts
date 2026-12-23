@@ -12,6 +12,7 @@ from torch import Tensor
 from torch.utils.data import DataLoader, Dataset
 
 from common.audio.mel import WhisperMel, load_wav
+from common.data.audio_h5 import AudioH5
 from common.data.filelist import parse_filelist
 from common.lengths import pad_to_multiple
 
@@ -22,6 +23,9 @@ class MelDataset(Dataset):
     * The whole utterance is always extracted (the Whisper noise-floor clamp is global), then
       cached as `.npy` under `cache_dir` if given, then cropped to `segment_frames` at random.
     * `mel_stats` = `{"mean", "std"}` scalars; None leaves the mel in the vocoder's space.
+    * With `audio_h5` the filelist's paths are keys into that packed file (`AudioH5`), not files on
+      disk. Mels are then computed on the fly: `cache_dir` is keyed by file name alone, which is
+      not unique in such a corpus.
     """
 
     def __init__(
@@ -34,8 +38,16 @@ class MelDataset(Dataset):
         cache_dir: str | Path | None = None,
         root: str | Path | None = None,
         seed: int = 0,
+        audio_h5: str | Path | None = None,
     ):
-        self.items = parse_filelist(filelist, root)
+        if audio_h5 and cache_dir:
+            raise ValueError("cache_dir is keyed by file name only and cannot be used with audio_h5")
+        self.items = parse_filelist(filelist, None if audio_h5 else root)
+        self.audio = AudioH5(audio_h5) if audio_h5 else None
+        if self.audio is not None:
+            missing = [str(u.path) for u in self.items if u.path not in self.audio]
+            if missing:
+                raise ValueError(f"{len(missing)} clips of {filelist} are not in {audio_h5}, e.g. {missing[:3]}")
         self.mel = mel
         self.mean = float(mel_stats["mean"]) if mel_stats else 0.0
         self.std = float(mel_stats["std"]) if mel_stats else 1.0
@@ -55,7 +67,10 @@ class MelDataset(Dataset):
         cache = self.cache_dir / f"{path.stem}.npy" if self.cache_dir is not None else None
         if cache is not None and cache.is_file():
             return torch.from_numpy(np.load(cache))
-        wav, _ = load_wav(path, self.mel.sample_rate)
+        if self.audio is not None:
+            wav = self.audio.read(path, self.mel.sample_rate)
+        else:
+            wav, _ = load_wav(path, self.mel.sample_rate)
         with torch.no_grad():
             mel = self.mel(wav)
         if cache is not None:
@@ -118,6 +133,7 @@ class MelDataModule:
         cache_dir: str | None = None,
         root: str | None = None,
         seed: int = 0,
+        audio_h5: str | None = None,
     ):
         self.name = name
         self.batch_size = batch_size
@@ -127,10 +143,10 @@ class MelDataModule:
         self.mel_stats = mel_stats
         self.multiple_of = multiple_of
         self.train_set = MelDataset(
-            train_filelist, mel, mel_stats, segment_frames, multiple_of, cache_dir, root, seed
+            train_filelist, mel, mel_stats, segment_frames, multiple_of, cache_dir, root, seed, audio_h5
         )
         # Validation: whole utterances, so the reconstruction metric is comparable across runs.
-        self.valid_set = MelDataset(valid_filelist, mel, mel_stats, None, multiple_of, cache_dir, root, seed)
+        self.valid_set = MelDataset(valid_filelist, mel, mel_stats, None, multiple_of, cache_dir, root, seed, audio_h5)
 
     def _loader(self, dataset, shuffle, batch_size=None):
         return DataLoader(

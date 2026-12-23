@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import random
 from pathlib import Path
 
 import hydra
@@ -29,6 +30,8 @@ def main():
     p.add_argument("--ckpt", type=Path, required=True)
     p.add_argument("--device", default="auto")
     p.add_argument("--workers", type=int, default=4)
+    p.add_argument("--limit", type=int, default=None, metavar="N",
+                   help="use a random subset of N training utterances (default: all)")
     args = p.parse_args()
 
     device = resolve_device(args.device)
@@ -39,6 +42,9 @@ def main():
     dcfg = OmegaConf.to_container(cfg.data, resolve=True)
     dcfg.update(segment_frames=None, num_workers=args.workers)
     datamodule: MelDataModule = hydra.utils.instantiate(dcfg)
+    if args.limit is not None and args.limit < len(datamodule.train_set):
+        random.Random(0).shuffle(datamodule.train_set.items)
+        del datamodule.train_set.items[args.limit :]
     loader = datamodule._loader(datamodule.train_set, shuffle=False)  # pylint: disable=protected-access
 
     c = model.latent_dim

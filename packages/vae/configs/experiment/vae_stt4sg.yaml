@@ -1,0 +1,20 @@
+# @package _global_
+
+# Multi-speaker VAE on STT4SG-350, the latent space of experiment=fm_stt4sg:
+#   uv run vae-train experiment=vae_stt4sg
+defaults:
+  - override /data: stt4sg_vocbulwark
+  - override /model: vae
+  - override /logger: wandb
+
+run_name: vae_stt4sg
+tags: ["stt4sg", "multi_speaker", "vae", "vocbulwark", "96mel"]
+
+vocoder:
+  speaker_embedding: ${paths.root_dir}/data/stt4sg_speaker_embedding.pt
+
+trainer:
+  max_steps: 100000
+  warmup_steps: 2000
+  val_every_n_steps: 2000
+  ckpt_every_n_steps: 2000

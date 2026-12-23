@@ -35,6 +35,10 @@ if [ -n "${VAE_CKPT:-}" ]; then
     EXTRA+=(vae_ckpt="${VAE_CKPT}")
 fi
 
+case "${EXP_NAME}" in
+    *stt4sg*) run uv run --no-sync prepare-stt4sg ;;  # filelists and speaker embedding, if missing
+esac
+
 run uv run --no-sync gen-train \
     experiment="${EXP_NAME}" \
     hydra.run.dir="${RUN_DIR}" \

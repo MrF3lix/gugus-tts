@@ -1,0 +1,21 @@
+# STT4SG-350, 203 training speakers from 7 dialect regions, speaker-disjoint validation.
+# Filelists and speaker embedding come from `uv run prepare-stt4sg` (the submit scripts run it).
+defaults:
+  - be_vocbulwark
+
+name: stt4sg_vocbulwark
+
+train_filelist: ${paths.root_dir}/data/filelists/stt4sg/train.txt
+valid_filelist: ${paths.root_dir}/data/filelists/stt4sg/val.txt
+
+# STT4SG_DIR can point at a shared copy of the corpus (e.g. in .env).
+audio_h5: ${oc.env:STT4SG_DIR,${paths.root_dir}/data/stt4sg-350_v2-1}/audio_24k.h5
+cache_dir: null  # mels are computed on the fly (caching all of them would take ~30 GB)
+
+batch_size: 32
+num_workers: 8
+
+# Over 3000 random training clips of 50 speakers: `uv run prepare-stt4sg --mel-stats 3000`.
+mel_stats:
+  mean: -0.03771954361579376
+  std: 0.47306220742317845

@@ -1,0 +1,36 @@
+# @package _global_
+
+# Multi-speaker latent flow matching on STT4SG-350, conditioned on the text only:
+#   uv run gen-train experiment=fm_stt4sg vae_ckpt=<path/to/vae_stt4sg/best.pt>
+#   uv run gen-train experiment=fm_stt4sg vae_ckpt=... model/text_encoder=byt5
+# Voice and dialect are left to the noise, so every sample draws its own. This is the
+# unconditional branch for classifier-free guidance on the dialect later on; the speaker ids in
+# the filelists map to dialects through data/filelists/stt4sg/speakers.csv.
+defaults:
+  - override /data: stt4sg_latent_text
+  - override /model: fm
+  - override /logger: wandb
+
+run_name: fm_stt4sg
+tags: ["stt4sg", "multi_speaker", "flow_matching", "latent", "cross_attention"]
+
+# No default: the VAE must be trained on this corpus too (train_gen.submit: VAE_CKPT=<path>).
+vae_ckpt: ???
+
+# Larger than for the single Bernese speaker: 80 times the audio, 203 voices.
+model:
+  backbone:
+    d_model: 512
+    depth: 12
+    n_heads: 8
+
+vocoder:
+  speaker_embedding: ${paths.root_dir}/data/stt4sg_speaker_embedding.pt
+
+trainer:
+  max_steps: 120000  # ~50 epochs
+  warmup_steps: 2000
+  val_every_n_steps: 5000
+  ckpt_every_n_steps: 2000
+  n_audio_samples: 6
+  audio_every_n_vals: 1

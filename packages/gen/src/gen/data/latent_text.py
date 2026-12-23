@@ -3,6 +3,9 @@
 Latents come from the VAE's latent cache (`vae.latents`), built on first use for every
 utterance of both filelists. Whole utterances only, never crops: the text must match the audio.
 Batches group utterances of similar length, so little compute is spent on padding.
+
+With `audio_h5` (multi-speaker corpora) audio and latents live in packed HDF5 files, see
+`vae.latents`. The filelists' speaker ids are not passed to the model.
 """
 
 from __future__ import annotations
@@ -18,7 +21,7 @@ from torch.utils.data import DataLoader, Dataset, Sampler
 from common.data.filelist import parse_filelist
 from common.training.utils import resolve_device
 from vae import load_pretrained
-from vae.latents import ensure_latent_cache
+from vae.latents import PackedLatents, ensure_latent_cache, ensure_packed_latents
 
 log = logging.getLogger(__name__)
 
@@ -28,18 +31,24 @@ class LatentTextDataset(Dataset):
 
     With `sample_latent`, `z` is a posterior sample instead of the posterior mean (augmentation)."""
 
-    def __init__(self, filelist, latent_dir: str | Path, root=None, sample_latent: bool = False):
-        self.items = parse_filelist(filelist, root)
+    def __init__(self, filelist, latent_dir: str | Path, root=None, sample_latent: bool = False,
+                 packed: PackedLatents | None = None):
+        self.items = parse_filelist(filelist, None if packed else root)
         self.latent_dir = Path(latent_dir)
         self.sample_latent = sample_latent
-        self.lengths = [np.load(self.latent_dir / f"{u.path.stem}.npy", mmap_mode="r").shape[-1] for u in self.items]
+        self.packed = packed
+        if packed is not None:
+            self.lengths = [packed.frames(u.path) for u in self.items]
+        else:
+            self.lengths = [np.load(self.latent_dir / f"{u.path.stem}.npy", mmap_mode="r").shape[-1] for u in self.items]
 
     def __len__(self):
         return len(self.items)
 
     def __getitem__(self, index: int) -> dict:
         utt = self.items[index]
-        lat = torch.from_numpy(np.load(self.latent_dir / f"{utt.path.stem}.npy"))
+        lat = self.packed.load(utt.path) if self.packed is not None else np.load(self.latent_dir / f"{utt.path.stem}.npy")
+        lat = torch.from_numpy(lat)
         mu, logvar = lat[0], lat[1]
         z = mu + torch.randn_like(mu) * torch.exp(0.5 * logvar) if self.sample_latent else mu
         return {"z": z, "text": utt.text, "path": str(utt.path)}
@@ -93,16 +102,23 @@ class LatentTextDataModule:
     def __init__(self, name: str, train_filelist: str, valid_filelist: str, vae_ckpt: str, latent_cache_root: str,
                  batch_size: int, num_workers: int, pin_memory: bool, mel_cache_dir: str | None = None,
                  sample_latent: bool = False, pool_batches: int = 50, root: str | None = None, seed: int = 0,
-                 device: str = "auto"):
+                 device: str = "auto", audio_h5: str | None = None):
         self.name, self.batch_size, self.num_workers, self.pin_memory = name, batch_size, num_workers, pin_memory
         self.pool_batches, self.seed = pool_batches, seed
         self.vae = load_pretrained(vae_ckpt, resolve_device(device))
-        self.latent_dir, self.latent_meta = ensure_latent_cache(
-            self.vae, [train_filelist, valid_filelist], latent_cache_root, mel_cache_dir, root
-        )
+        train_packed = valid_packed = None
+        if audio_h5:
+            train_file, valid_file = (ensure_packed_latents(self.vae, f, latent_cache_root, audio_h5, num_workers)
+                                      for f in (train_filelist, valid_filelist))
+            self.latent_dir = train_file.parent
+            train_packed, valid_packed = PackedLatents(train_file), PackedLatents(valid_file)
+        else:
+            self.latent_dir, _ = ensure_latent_cache(
+                self.vae, [train_filelist, valid_filelist], latent_cache_root, mel_cache_dir, root
+            )
         log.info("Latents: %s", self.latent_dir)
-        self.train_set = LatentTextDataset(train_filelist, self.latent_dir, root, sample_latent)
-        self.valid_set = LatentTextDataset(valid_filelist, self.latent_dir, root, False)
+        self.train_set = LatentTextDataset(train_filelist, self.latent_dir, root, sample_latent, train_packed)
+        self.valid_set = LatentTextDataset(valid_filelist, self.latent_dir, root, False, valid_packed)
 
     @property
     def latent_dim(self) -> int:
@@ -110,8 +126,10 @@ class LatentTextDataModule:
 
     def train_dataloader(self):
         sampler = BucketBatchSampler(self.train_set.lengths, self.batch_size, self.pool_batches, True, True, self.seed)
-        return DataLoader(self.train_set, batch_sampler=sampler, num_workers=self.num_workers, pin_memory=self.pin_memory,
-                          persistent_workers=self.num_workers > 0, collate_fn=collate_latents)
+        # Packed latents are already in memory; workers would only copy them.
+        num_workers = 0 if self.train_set.packed is not None else self.num_workers
+        return DataLoader(self.train_set, batch_sampler=sampler, num_workers=num_workers, pin_memory=self.pin_memory,
+                          persistent_workers=num_workers > 0, collate_fn=collate_latents)
 
     def valid_dataloader(self):
         return DataLoader(self.valid_set, batch_size=self.batch_size, shuffle=False, num_workers=0,

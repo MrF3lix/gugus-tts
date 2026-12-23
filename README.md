@@ -99,3 +99,40 @@ uv run gen-synthesize --ckpt logs/train_gen/em_be/runs/<date>/checkpoints/best.p
 
 Sampler defaults come from the run's `sampling` config; `--sampling KEY=VALUE` overrides them
 (`n_steps`, `method` for flow matching; `dt`, `tau_s`, `eps_max` for energy matching).
+
+## Multi-speaker training on STT4SG-350
+
+`vae_stt4sg` and `fm_stt4sg` train on 203 speakers from 7 dialect regions (156k clips, 215 h). The
+generator is conditioned on the text only: voice and dialect come from the noise. It is the first
+step towards dialect steering with classifier-free guidance, where it serves as the unconditional
+branch. The VAE has to be retrained as well, since `vae_be` has only heard one speaker.
+
+**Data.** `$STT4SG_DIR` (default `data/stt4sg-350_v2-1`, can be set in `.env`) must contain
+`audio_24k.h5` and `splits/speakers_v2/{train,valid,test}.tsv` (not in git, copy them over). The
+vocoder needs 24 kHz mels, so the 16 kHz file of the maloney repo does not work. Pack a second one
+from the release's `clips__*.tar`, in maloney (~60 GB):
+
+```bash
+sbatch scripts/pack_stt4sg_h5.submit <data_dir> --sample-rate 24000
+```
+
+**Training.** Both submit scripts first run `prepare-stt4sg`, which writes `data/filelists/stt4sg/`
+and `data/stt4sg_speaker_embedding.pt` if they are missing. With a fixed `RUN_DIR`, resubmitting
+the same command resumes from `last.pt`:
+
+```bash
+RUN_DIR=logs/train_vae/vae_stt4sg/runs/stt4sg_v1 EXP_NAME=vae_stt4sg sbatch train.submit
+RUN_DIR=logs/train_gen/fm_stt4sg/runs/stt4sg_v1 EXP_NAME=fm_stt4sg \
+    VAE_CKPT=logs/train_vae/vae_stt4sg/runs/stt4sg_v1/checkpoints/best.pt \
+    sbatch --dependency=afterok:<vae job id> train_gen.submit
+```
+
+Append `model/text_encoder=byt5` to the second command for the ByT5 encoder. The latents are cached
+as one HDF5 file per filelist, keyed by the VAE's run directory name, so give a retrained VAE a new one.
+
+**Validation and test** speakers are held out (56 each); `val.txt` and `test.txt` hold 8 clips of
+each. `data/filelists/stt4sg/speakers.csv` maps the filelists' speaker ids to dialect region,
+canton, zip code, gender and age. Nothing reads it yet; it is there for the conditional model.
+
+**Vocoder.** It needs a speaker embedding, and an unconditional sample has no known speaker, so the
+mean over the training speakers is used.

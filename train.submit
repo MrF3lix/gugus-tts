@@ -29,8 +29,12 @@ if [ -f "${RUN_DIR}/checkpoints/last.pt" ]; then
     echo "[$(date +%T)] resuming from ${RUN_DIR}/checkpoints/last.pt"
 fi
 
-uv lock
-uv sync --extra "${ACCEL_EXTRA}" --extra wandb
+run uv lock
+run uv sync --extra "${ACCEL_EXTRA}" --extra wandb
+
+case "${EXP_NAME}" in
+    *stt4sg*) run uv run --no-sync prepare-stt4sg ;;  # filelists and speaker embedding, if missing
+esac
 
 run uv run --no-sync vae-train \
     experiment="${EXP_NAME}" \

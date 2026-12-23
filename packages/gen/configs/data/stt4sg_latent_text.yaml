@@ -1,0 +1,16 @@
+# STT4SG-350, multi-speaker. The model gets the text only, neither speaker nor dialect.
+defaults:
+  - be_latent_text
+
+name: stt4sg_latent_text
+
+train_filelist: ${paths.root_dir}/data/filelists/stt4sg/train.txt
+valid_filelist: ${paths.root_dir}/data/filelists/stt4sg/val.txt
+
+# Latents go to <latent_cache_root>/<vae run>_<ckpt>_step<k>/stt4sg_{train,val}.h5; needs a VAE
+# trained on this corpus (experiment=vae_stt4sg).
+audio_h5: ${oc.env:STT4SG_DIR,${paths.root_dir}/data/stt4sg-350_v2-1}/audio_24k.h5
+mel_cache_dir: null
+
+batch_size: 64
+num_workers: 8  # for encoding the cache; training reads the latents from memory

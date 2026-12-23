@@ -17,8 +17,8 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from common.training.utils import resolve_device
-from vae.latents import ensure_latent_cache
+from common.training.utils import load_checkpoint, resolve_device
+from vae.latents import ensure_latent_cache, ensure_packed_latents
 from vae.pretrained import load_pretrained
 
 
@@ -31,17 +31,23 @@ def main():
                    help="mel cache of the VAE stage (default: data.cache_dir from the checkpoint config)")
     p.add_argument("--root", type=Path, default=Path("."), help="base for relative filelist paths")
     p.add_argument("--device", default="auto")
+    p.add_argument("--workers", type=int, default=4, help="mel extraction workers (packed audio only)")
     p.add_argument("--check", type=int, default=0, metavar="N",
                    help="decode N cached latents and report the L1 to the original mel")
     args = p.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
 
     vae = load_pretrained(args.ckpt, resolve_device(args.device))
+    data_cfg = load_checkpoint(args.ckpt)["cfg"]["data"]
+    if data_cfg.get("audio_h5"):
+        if args.check:
+            p.error("--check does not support packed audio")
+        for filelist in args.filelists:
+            print(ensure_packed_latents(vae, filelist, args.cache_root, data_cfg["audio_h5"], num_workers=args.workers))
+        return
     mel_cache_dir = args.mel_cache_dir
     if mel_cache_dir is None:
-        from common.training.utils import load_checkpoint  # pylint: disable=import-outside-toplevel
-
-        mel_cache_dir = load_checkpoint(args.ckpt)["cfg"]["data"].get("cache_dir")
+        mel_cache_dir = data_cfg.get("cache_dir")
     out_dir, meta = ensure_latent_cache(vae, args.filelists, args.cache_root, mel_cache_dir, args.root)
     print(f"{len(meta['lengths'])} utterances cached in {out_dir}")
 

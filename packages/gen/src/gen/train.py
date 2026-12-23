@@ -104,6 +104,7 @@ def train(cfg: DictConfig):
                       extra_state={"latent_dir": str(datamodule.latent_dir)})
     if cfg.ckpt_path:
         trainer.resume(cfg.ckpt_path)
+        trainer.train_loader.batch_sampler.epoch = trainer.epoch  # else every resumed job replays epoch 0's order
 
     best = trainer.fit()
     logger.close()
