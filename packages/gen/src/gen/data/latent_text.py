@@ -65,16 +65,28 @@ def collate_latents(batch: list[dict]) -> dict:
 
 class BucketBatchSampler(Sampler):
     """Shuffle, cut into pools of `pool_batches` batches, sort each pool by length, batch it,
-    shuffle the batches. A new permutation every epoch."""
+    shuffle the batches. A new permutation every epoch.
+
+    `max_frames` caps a batch's padded size (utterances x longest utterance, in latent frames):
+    a batch above it is split into equal parts, so rare long utterances do not decide how much
+    memory the usual batches may use."""
 
     def __init__(self, lengths: list[int], batch_size: int, pool_batches: int = 50, shuffle: bool = True,
-                 drop_last: bool = True, seed: int = 0):
+                 drop_last: bool = True, seed: int = 0, max_frames: int | None = None):
         self.lengths, self.batch_size, self.pool = lengths, batch_size, pool_batches * batch_size
         self.shuffle, self.drop_last, self.seed, self.epoch = shuffle, drop_last, seed, 0
+        self.max_frames = max_frames
 
-    def __iter__(self):
-        rng = random.Random(self.seed + self.epoch)
-        self.epoch += 1
+    def _split(self, batch: list[int]) -> list[list[int]]:
+        """`batch` (sorted by length) in as few equal parts as `max_frames` needs."""
+        if self.max_frames is None:
+            return [batch]
+        fits = max(1, self.max_frames // self.lengths[batch[-1]])  # utterances of the longest length
+        k = -(-len(batch) // fits)
+        return [batch[len(batch) * i // k : len(batch) * (i + 1) // k] for i in range(k)]
+
+    def _batches(self, epoch: int) -> list[list[int]]:
+        rng = random.Random(self.seed + epoch)
         idx = list(range(len(self.lengths)))
         if self.shuffle:
             rng.shuffle(idx)
@@ -84,15 +96,19 @@ class BucketBatchSampler(Sampler):
             batches += [pool[i : i + self.batch_size] for i in range(0, len(pool), self.batch_size)]
         if self.drop_last:
             batches = [b for b in batches if len(b) == self.batch_size]
+        batches = [part for b in batches for part in self._split(b)]
         if self.shuffle:
             rng.shuffle(batches)
+        return batches
+
+    def __iter__(self):
+        batches = self._batches(self.epoch)
+        self.epoch += 1
         return iter(batches)
 
     def __len__(self):
-        n = len(self.lengths)
-        if not self.drop_last:
-            return sum(-(-min(self.pool, n - s) // self.batch_size) for s in range(0, n, self.pool))
-        return sum(min(self.pool, n - s) // self.batch_size for s in range(0, n, self.pool))
+        """Batches in the coming epoch; with `max_frames` this varies slightly between epochs."""
+        return len(self._batches(self.epoch))
 
 
 class LatentTextDataModule:
@@ -102,9 +118,9 @@ class LatentTextDataModule:
     def __init__(self, name: str, train_filelist: str, valid_filelist: str, vae_ckpt: str, latent_cache_root: str,
                  batch_size: int, num_workers: int, pin_memory: bool, mel_cache_dir: str | None = None,
                  sample_latent: bool = False, pool_batches: int = 50, root: str | None = None, seed: int = 0,
-                 device: str = "auto", audio_h5: str | None = None):
+                 device: str = "auto", audio_h5: str | None = None, max_frames: int | None = None):
         self.name, self.batch_size, self.num_workers, self.pin_memory = name, batch_size, num_workers, pin_memory
-        self.pool_batches, self.seed = pool_batches, seed
+        self.pool_batches, self.seed, self.max_frames = pool_batches, seed, max_frames
         self.vae = load_pretrained(vae_ckpt, resolve_device(device))
         train_packed = valid_packed = None
         if audio_h5:
@@ -125,7 +141,8 @@ class LatentTextDataModule:
         return self.vae.latent_dim
 
     def train_dataloader(self):
-        sampler = BucketBatchSampler(self.train_set.lengths, self.batch_size, self.pool_batches, True, True, self.seed)
+        sampler = BucketBatchSampler(self.train_set.lengths, self.batch_size, self.pool_batches, True, True, self.seed,
+                                     self.max_frames)
         # Packed latents are already in memory; workers would only copy them.
         num_workers = 0 if self.train_set.packed is not None else self.num_workers
         return DataLoader(self.train_set, batch_sampler=sampler, num_workers=num_workers, pin_memory=self.pin_memory,

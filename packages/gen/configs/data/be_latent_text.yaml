@@ -19,6 +19,8 @@ pin_memory: false
 sample_latent: false
 # Length bucketing: sort pools of this many batches by length before batching.
 pool_batches: 50
+# Split batches above this padded size (utterances x longest, in latent frames); null = no cap.
+max_frames: null
 
 root: ${paths.root_dir}
 seed: ${seed}

@@ -13,4 +13,7 @@ audio_h5: ${oc.env:STT4SG_DIR,${paths.root_dir}/data/stt4sg-350_v2-1}/audio_24k.
 mel_cache_dir: null
 
 batch_size: 64
+# 64 clips of up to 8.5 s; batches with longer ones (up to 15 s) are split, or they need more than
+# the 22 GB of a P40.
+max_frames: 12800
 num_workers: 8  # for encoding the cache; training reads the latents from memory
