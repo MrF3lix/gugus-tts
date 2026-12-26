@@ -15,6 +15,7 @@
 
 # Text-conditioned latent generator. The VAE checkpoint needs fitted latent statistics
 # (train.submit does that after VAE training); override it with VAE_CKPT=<path>.
+# Fine-tuning (EXP_NAME=fm_stt4sg_dialect): INIT_CKPT=<path> is the trained model to start from.
 
 set -euo pipefail
 cd "${SLURM_SUBMIT_DIR:-$(pwd)}"
@@ -33,6 +34,10 @@ if [ -f "${RUN_DIR}/checkpoints/last.pt" ]; then
 fi
 if [ -n "${VAE_CKPT:-}" ]; then
     EXTRA+=(vae_ckpt="${VAE_CKPT}")
+fi
+
+if [ -n "${INIT_CKPT:-}" ]; then
+    EXTRA+=(init_ckpt="${INIT_CKPT}")
 fi
 
 case "${EXP_NAME}" in

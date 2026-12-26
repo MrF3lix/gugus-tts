@@ -28,7 +28,10 @@ tags: ["dev"]
 
 monitor: val/fm
 
-ckpt_path: null
+ckpt_path: null  # resume this run
+
+# Fine-tune: start from this trained model's weights, at step 0. Ignored when resuming.
+init_ckpt: null
 
 # Trained VAE with fitted latent statistics (`vae-latent-stats`); defines the latent space.
 vae_ckpt: ???

@@ -13,6 +13,8 @@ backbone:
   ff_mult: 4
   dropout: 0.1
   conv_pos_kernel: 31
+  dialect_dim: 0  # size of the continuous dialect vector, 0: none
+  dialect_norm: 5.0  # the vector is divided by this (its standard deviation over speakers)
 
 # Total-length predictor (log latent frames).
 duration:
@@ -23,5 +25,6 @@ duration:
 
 sigma_min: 1e-4
 p_uncond: 0.1  # drop the text this often, enables classifier-free guidance
+p_drop_dialect: 0.15  # drop the dialect vector this often (it is also dropped whenever the text is)
 t_sampling: logit_normal
 duration_weight: 1.0

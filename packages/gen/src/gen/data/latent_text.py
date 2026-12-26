@@ -6,6 +6,9 @@ Batches group utterances of similar length, so little compute is spent on paddin
 
 With `audio_h5` (multi-speaker corpora) audio and latents live in packed HDF5 files, see
 `vae.latents`. The filelists' speaker ids are not passed to the model.
+
+With `dialect_h5` every item also gets a continuous dialect vector (`common.data.dialect`), computed from other
+clips of the same speaker: never from the utterance itself, and from new random ones every epoch.
 """
 
 from __future__ import annotations
@@ -18,6 +21,7 @@ import numpy as np
 import torch
 from torch.utils.data import DataLoader, Dataset, Sampler
 
+from common.data.dialect import DialectVectors
 from common.data.filelist import parse_filelist
 from common.training.utils import resolve_device
 from vae import load_pretrained
@@ -32,11 +36,16 @@ class LatentTextDataset(Dataset):
     With `sample_latent`, `z` is a posterior sample instead of the posterior mean (augmentation)."""
 
     def __init__(self, filelist, latent_dir: str | Path, root=None, sample_latent: bool = False,
-                 packed: PackedLatents | None = None):
+                 packed: PackedLatents | None = None, dialect: DialectVectors | None = None, fixed_dialect: bool = False):
         self.items = parse_filelist(filelist, None if packed else root)
         self.latent_dir = Path(latent_dir)
         self.sample_latent = sample_latent
         self.packed = packed
+        self.dialect, self.fixed_dialect = dialect, fixed_dialect  # fixed: the same clips at every validation
+        if dialect is not None:
+            missing = [str(u.path) for u in self.items if u.path not in dialect]
+            if missing:
+                raise ValueError(f"{len(missing)} clips of {filelist} have no dialect vector, e.g. {missing[:3]}")
         if packed is not None:
             self.lengths = [packed.frames(u.path) for u in self.items]
         else:
@@ -51,16 +60,22 @@ class LatentTextDataset(Dataset):
         lat = torch.from_numpy(lat)
         mu, logvar = lat[0], lat[1]
         z = mu + torch.randn_like(mu) * torch.exp(0.5 * logvar) if self.sample_latent else mu
-        return {"z": z, "text": utt.text, "path": str(utt.path)}
+        item = {"z": z, "text": utt.text, "path": str(utt.path)}
+        if self.dialect is not None:
+            item["dialect"] = self.dialect.from_other_clips(utt.path, seed=index if self.fixed_dialect else None)
+        return item
 
 
 def collate_latents(batch: list[dict]) -> dict:
-    """Zero-pad to the longest latent: `z (B, C, L)`, `z_lengths (B,)`, `texts`, `paths`."""
+    """Zero-pad to the longest latent: `z (B, C, L)`, `z_lengths (B,)`, `texts`, `paths`, and `dialect (B, R)` if given."""
     z_lengths = torch.tensor([b["z"].shape[-1] for b in batch], dtype=torch.long)
     z = torch.zeros(len(batch), batch[0]["z"].shape[0], int(z_lengths.max()))
     for i, b in enumerate(batch):
         z[i, :, : z_lengths[i]] = b["z"]
-    return {"z": z, "z_lengths": z_lengths, "texts": [b["text"] for b in batch], "paths": [b["path"] for b in batch]}
+    out = {"z": z, "z_lengths": z_lengths, "texts": [b["text"] for b in batch], "paths": [b["path"] for b in batch]}
+    if "dialect" in batch[0]:
+        out["dialect"] = torch.stack([b["dialect"] for b in batch])
+    return out
 
 
 class BucketBatchSampler(Sampler):
@@ -118,7 +133,8 @@ class LatentTextDataModule:
     def __init__(self, name: str, train_filelist: str, valid_filelist: str, vae_ckpt: str, latent_cache_root: str,
                  batch_size: int, num_workers: int, pin_memory: bool, mel_cache_dir: str | None = None,
                  sample_latent: bool = False, pool_batches: int = 50, root: str | None = None, seed: int = 0,
-                 device: str = "auto", audio_h5: str | None = None, max_frames: int | None = None):
+                 device: str = "auto", audio_h5: str | None = None, max_frames: int | None = None,
+                 dialect_h5: str | None = None):
         self.name, self.batch_size, self.num_workers, self.pin_memory = name, batch_size, num_workers, pin_memory
         self.pool_batches, self.seed, self.max_frames = pool_batches, seed, max_frames
         self.vae = load_pretrained(vae_ckpt, resolve_device(device))
@@ -133,8 +149,9 @@ class LatentTextDataModule:
                 self.vae, [train_filelist, valid_filelist], latent_cache_root, mel_cache_dir, root
             )
         log.info("Latents: %s", self.latent_dir)
-        self.train_set = LatentTextDataset(train_filelist, self.latent_dir, root, sample_latent, train_packed)
-        self.valid_set = LatentTextDataset(valid_filelist, self.latent_dir, root, False, valid_packed)
+        self.dialect = DialectVectors(dialect_h5) if dialect_h5 else None
+        self.train_set = LatentTextDataset(train_filelist, self.latent_dir, root, sample_latent, train_packed, self.dialect)
+        self.valid_set = LatentTextDataset(valid_filelist, self.latent_dir, root, False, valid_packed, self.dialect, True)
 
     @property
     def latent_dim(self) -> int:

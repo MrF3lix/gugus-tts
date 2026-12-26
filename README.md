@@ -132,7 +132,57 @@ as one HDF5 file per filelist, keyed by the VAE's run directory name, so give a 
 
 **Validation and test** speakers are held out (56 each); `val.txt` and `test.txt` hold 8 clips of
 each. `data/filelists/stt4sg/speakers.csv` maps the filelists' speaker ids to dialect region,
-canton, zip code, gender and age. Nothing reads it yet; it is there for the conditional model.
+canton, zip code, gender and age. No model reads it.
 
 **Vocoder.** It needs a speaker embedding, and an unconditional sample has no known speaker, so the
 mean over the training speakers is used.
+
+## Dialect steering (`fm_stt4sg_dialect`)
+
+Fine-tunes `fm_stt4sg` with a **continuous dialect vector** as a second, droppable condition, and steers with
+classifier-free guidance:
+
+    v = v(∅, ∅) + guidance_scale [v(text, ∅) - v(∅, ∅)] + dialect_scale [v(text, d) - v(text, ∅)]
+
+The vector `d` has one centred score per dialect region: how well a voice fits the region's Gaussian over Whisper
+layer-24 embeddings (maloney, notebook 15). In training it is the mean over 10 random *other* clips of the speaker,
+new ones every time, scored by Gaussians fitted without that speaker. Labels are only used to fit the Gaussians; the
+model never sees them. `d` goes through a small zero-initialised MLP into the time embedding, so fine-tuning starts
+exactly at the unconditional model.
+
+**0. Dialect vectors.** In maloney, `uv run python scripts/export_dialect_vectors.py data/stt4sg-350_v2-1` writes
+`dialect_vectors.h5` (41 MB, seconds, no GPU). Put it next to `audio_24k.h5` in `$STT4SG_DIR`.
+
+**1. Does the dialect survive VAE and vocoder?** Scores the held-out speakers before and after:
+
+```bash
+uv run gen-score-dialect --vae-ckpt logs/train_vae/vae_stt4sg/runs/stt4sg_v1/checkpoints/best.pt
+```
+
+If the accuracy drops a lot, steering the generator cannot work; improve the VAE or the vocoder's speaker embedding first.
+
+**2. Fine-tune** from the finished unconditional run, with the same VAE:
+
+```bash
+RUN_DIR=logs/train_gen/fm_stt4sg_dialect/runs/dialect_v1 EXP_NAME=fm_stt4sg_dialect \
+    VAE_CKPT=logs/train_vae/vae_stt4sg/runs/stt4sg_v1/checkpoints/best.pt \
+    INIT_CKPT=logs/train_gen/fm_stt4sg/runs/stt4sg_v1/checkpoints/best.pt sbatch train_gen.submit
+```
+
+Watch `val/fm` against `val/fm_no_dialect` (the gap is what the vector tells the model about held-out speakers) and
+listen to `audio/dialect_<region>`: one sentence, the same noise, every region.
+
+**3. Steer.** `--dialect` takes a region, a blend, or the seven numbers; a region stands for the mean vector of its
+training speakers, `--dialect-sample` draws from the Gaussian around it instead:
+
+```bash
+CKPT=logs/train_gen/fm_stt4sg_dialect/runs/dialect_v1/checkpoints/best.pt
+uv run gen-synthesize --ckpt $CKPT --text "Guten Morgen, wie geht es Ihnen?" --n-samples 8 \
+    --dialect all --dialect none --dialect-scale 2 --out synth/scale2
+uv run gen-synthesize --ckpt $CKPT --text "..." --dialect "Bern=0.5,Wallis=0.5" --out synth/blend
+uv run gen-score-dialect --wavs synth/scale2
+```
+
+The score comes from the same Gaussians as the vectors: it shows that the steering works, not that a listener would
+recognise the dialect. Also check by ear that the same vector with other noise gives other voices; with 29 training
+speakers per region the vector could act as a speaker id.

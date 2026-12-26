@@ -8,6 +8,7 @@ dependencies = ["common", "vae", "num2words>=0.5.14", "scipy>=1.14"]
 [project.scripts]
 gen-train = "gen.train:main"
 gen-synthesize = "gen.cli.synthesize:main"
+gen-score-dialect = "gen.cli.score_dialect:main"
 
 [tool.uv.sources]
 common = { workspace = true }

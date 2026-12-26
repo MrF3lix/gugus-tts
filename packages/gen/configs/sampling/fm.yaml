@@ -1,4 +1,5 @@
 # Flow-matching ODE sampler, used for validation samples and as gen-synthesize's default.
 n_steps: 32
 method: midpoint  # euler | midpoint (2 evaluations per step)
-guidance_scale: 2.0
+guidance_scale: 2.0  # text
+dialect_scale: 2.0  # dialect vector (models trained with one)

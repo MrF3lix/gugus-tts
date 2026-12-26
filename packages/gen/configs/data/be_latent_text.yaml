@@ -22,6 +22,9 @@ pool_batches: 50
 # Split batches above this padded size (utterances x longest, in latent frames); null = no cap.
 max_frames: null
 
+# Continuous dialect vectors of the clips (common.data.dialect); null = none.
+dialect_h5: null
+
 root: ${paths.root_dir}
 seed: ${seed}
 device: ${trainer.device}  # for the VAE (cache encoding and decoding validation samples)

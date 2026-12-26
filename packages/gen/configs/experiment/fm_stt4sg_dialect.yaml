@@ -1,0 +1,27 @@
+# @package _global_
+
+# Dialect steering: fine-tunes fm_stt4sg with a continuous dialect vector as an extra, droppable condition.
+#   uv run gen-train experiment=fm_stt4sg_dialect vae_ckpt=<as for fm_stt4sg> init_ckpt=<fm_stt4sg run>/checkpoints/best.pt
+# The vector is computed from other clips of the speaker, no dialect label reaches the model.
+defaults:
+  - fm_stt4sg
+
+run_name: fm_stt4sg_dialect
+tags: ["stt4sg", "multi_speaker", "flow_matching", "latent", "cross_attention", "dialect_vector"]
+
+init_ckpt: ???
+
+data:
+  # From maloney: scripts/export_dialect_vectors.py
+  dialect_h5: ${oc.env:STT4SG_DIR,${paths.root_dir}/data/stt4sg-350_v2-1}/dialect_vectors.h5
+
+model:
+  backbone:
+    dialect_dim: 7
+
+optimizer:
+  lr: 1e-4
+
+trainer:
+  max_steps: 40000
+  warmup_steps: 1000
